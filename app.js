@@ -2695,7 +2695,8 @@ function updateModeUI() {
   const salesFields = document.getElementById('salesDetailFields');
   if (salesFields) salesFields.style.display = isIn ? 'none' : 'block';
   const isDeviceType = curType === 'device';
-  ['maskModelI', 'maskSizeI'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = isDeviceType ? 'none' : ''; });
+  // ProductDB mask selects correct a mask row's own model/size; an accessory carries no mask, so it shows neither pair
+  ['maskModelI', 'maskSizeI'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = curType === 'mask' ? '' : 'none'; });
   ['maskTypeI', 'maskTypeSizeI'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = isDeviceType ? '' : 'none'; });
   updateActionButtons();
 }
@@ -2933,6 +2934,7 @@ async function doAct(action) {
   const purposeOther = document.getElementById('purposeOtherI')?.value.trim() || '';
   const { model: salesModelInput, size: salesSizeInput, maskType: maskTypeInput, maskSize: maskSizeInput, ...salesDetails } = getSalesDetailInputs();
   const isDeviceOut = action === 'out' && type === 'device'; // a device keeps its own model/size; its mask goes in maskType/maskSize
+  const isMaskOut = action === 'out' && type === 'mask';     // only a mask's own model/size may be corrected by the mask selects
   const tracking = requiredTrackingValue(type);
   const sn = stockItem ? (stockItem['Serial Number (SN)'] || LAST.sn || '') : (tracking.key === 'sn' ? tracking.value : (LAST.sn || ''));
   const lot = stockItem ? (stockItem['LOT Number'] || LAST.lot || '') : (tracking.key === 'lot' ? tracking.value : (LAST.lot || ''));
@@ -2946,8 +2948,8 @@ async function doAct(action) {
   let model = stockItem ? (stockItem['Model'] || '') : (LAST.p?.model || '');
   let size = stockItem ? (stockItem['Size'] || '') : (LAST.p?.size || '');
   let ref = stockItem ? (stockItem['REF'] || '') : (LAST.p?.ref || '');
-  const payloadModel = action === 'out' && !isDeviceOut && salesModelInput ? salesModelInput : model;
-  const payloadSize = action === 'out' && !isDeviceOut && salesSizeInput ? salesSizeInput : size;
+  const payloadModel = isMaskOut && salesModelInput ? salesModelInput : model;
+  const payloadSize = isMaskOut && salesSizeInput ? salesSizeInput : size;
   const gtin = stockItem ? (stockItem['GTIN / Barcode'] || '') : LAST.gtin;
   const maxStockQty = stockItem && type !== 'device' ? Number(stockItem['Qty'] || 0) : 1;
 
@@ -3984,7 +3986,9 @@ function salesDetailForm(it) {
       <input type="number" class="finp" data-sales-field="wholesalePrice" value="${escapeHtml(it['Wholesale Price'] || '')}" placeholder="ราคาส่ง" min="0" step="0.01">
       ${it._stockType === 'device'
         ? warrantyMaskSelectsHtml(it['Mask Type'], it['Mask Size'])
-        : `${maskModelSelectHtml(inferred.model, 'data-sales-field="model" onchange="updateHistoryMaskSizeChoices(this)"')}
+        : it._stockType === 'accessory'
+          ? '' // an accessory carries no mask
+          : `${maskModelSelectHtml(inferred.model, 'data-sales-field="model" onchange="updateHistoryMaskSizeChoices(this)"')}
       ${maskSizeSelectHtml(inferred.size, 'data-sales-field="size"', inferred.model)}`}
       <button onclick="saveSalesDetails(${escapeHtml(row)})">บันทึกข้อมูลขาย</button>
     </div>
@@ -4083,7 +4087,7 @@ async function saveSalesDetails(historyRow) {
       if (item._stockType === 'device') { // a device row's mask lives in its own fields; its model/size stay as issued
         item['Mask Type'] = payload.maskType || '';
         item['Mask Size'] = payload.maskSize || '';
-      } else {
+      } else if (item._stockType !== 'accessory') { // a mask row's selects correct its own model/size
         item['Model'] = payload.model || '';
         item['Size'] = payload.size || '';
       }
