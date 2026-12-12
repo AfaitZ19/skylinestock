@@ -2491,11 +2491,14 @@ function updateActionButtons() {
   if (purposeOtherEl) purposeOtherEl.style.display = purpose === 'อื่นๆ' ? 'block' : 'none';
   const missingTracking = LAST && transactionNeedsTracking(MODE, type) && !requiredTrackingValue(type).value;
   const invalidQty = needsQty && (!qtyVal || qtyVal <= 0);
-  const invalidOut = isOut && (!recipient || !purpose || (purpose === 'อื่นๆ' && !purposeOther));
+  // Out recipient must be a system user (so the device links by UserId); only enforce once the list is loaded
+  const recipientUnlinked = isOut && !!recipient && !!LOOKUPS && !recipientUserIdFor(recipient);
+  const invalidOut = isOut && (!recipient || recipientUnlinked || !purpose || (purpose === 'อื่นๆ' && !purposeOther));
   bIn.disabled = !!(invalidQty || missingTracking);
   bOut.disabled = !!(invalidQty || missingTracking || invalidOut);
   bOut.title = invalidQty ? 'กรุณากรอกจำนวนให้ถูกต้อง'
     : missingTracking ? 'กรุณากรอก SN/LOT'
+    : recipientUnlinked ? 'เลือกผู้รับจากรายการ (ฝ่ายขาย/ทีมสต็อก/แอดมินในระบบ)'
     : invalidOut ? 'กรุณาระบุผู้รับและวัตถุประสงค์'
     : '';
 }
@@ -2964,6 +2967,15 @@ async function doAct(action) {
     IS_PROCESSING = false;
     return;
   }
+  if (action === 'out') {
+    await ensureLookups(); // the recipient must map to a system user so the device links by UserId
+    if (!recipientUserIdFor(loc)) {
+      toast('เลือกผู้รับจากรายการ (ฝ่ายขาย/ทีมสต็อก/แอดมินในระบบ)', 'warn');
+      IS_PROCESSING = false;
+      updateActionButtons();
+      return;
+    }
+  }
 
   document.getElementById('bIn').disabled = true;
   document.getElementById('bOut').disabled = true;
@@ -3112,6 +3124,12 @@ async function confirmQuickOut() {
   const purposeOther = document.getElementById('modalPurposeOther').value.trim();
   if (!who) { document.getElementById('modalWho').focus(); return; }
   if (!purpose || (purpose === 'อื่นๆ' && !purposeOther)) { document.getElementById('modalPurpose').focus(); return; }
+  await ensureLookups(); // the recipient must map to a system user so the device links by UserId
+  if (!recipientUserIdFor(who)) {
+    toast('เลือกผู้รับจากรายการ (ฝ่ายขาย/ทีมสต็อก/แอดมินในระบบ)', 'warn');
+    document.getElementById('modalWho').focus();
+    return;
+  }
 
   const item = _qoItem;
   closeModal();
