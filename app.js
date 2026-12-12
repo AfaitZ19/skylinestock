@@ -1074,6 +1074,7 @@ function openAddProductModal() {
   const modal = document.getElementById('addProductModal');
   modal.classList.add('on');
   populateAddProductCategories();
+  LOOKUPS = null; // refetch, so a MasterProduct an admin just added shows without signing in again
   ensureLookups().then(() => { fillBrandSelect(); fillNewMasterProductSelect(); }).catch(() => {});
   setTimeout(() => document.getElementById('newGtin')?.focus(), 80);
 }
@@ -1102,10 +1103,12 @@ function fillBrandSelect() {
 }
 
 // MasterProduct choices for a stock type: mask ↔ DeviceType "Mask", device ↔ any other DeviceType, accessory ↔ none or any.
+function masterProductFits(type, m) { return type === 'accessory' || (type === 'mask') === (m.deviceType === 'Mask'); }
+
 // keepSaved keeps a saved link that no longer fits selectable (editor); on add a pick that does not fit is dropped.
 function masterProductOptions(type, value, keepSaved) {
   const all = LOOKUPS?.masterProducts || [];
-  const fits = m => type === 'accessory' || (type === 'mask') === (m.deviceType === 'Mask');
+  const fits = m => masterProductFits(type, m);
   const opt = m => ({ value: String(m.id), label: `${m.code} · ${m.name}` });
   const list = all.filter(fits).map(opt);
   const id = String(value || '');
@@ -1211,7 +1214,18 @@ async function saveNewProduct() {
   if (!productName) { toast('กรุณากรอกชื่อสินค้า', 'warn'); document.getElementById('newProductName').focus(); return; }
   const type = document.getElementById('newType').value;
   const masterProductId = document.getElementById('newMasterProduct').value;
-  if (type !== 'accessory' && !masterProductId) { toast('เลือก MasterProduct ของสินค้านี้', 'warn'); document.getElementById('newMasterProduct').focus(); return; }
+  if (type !== 'accessory' && !masterProductId) {
+    if (!LOOKUPS) {
+      toast('โหลดรายการ MasterProduct ไม่สำเร็จ ลองใหม่อีกครั้ง', 'warn');
+      ensureLookups().catch(() => {});
+    } else if (!(LOOKUPS.masterProducts || []).some(m => masterProductFits(type, m))) {
+      toast('ยังไม่มี MasterProduct ประเภทนี้ ให้แอดมินเพิ่มในระบบหลักก่อน', 'warn');
+    } else {
+      toast('เลือก MasterProduct ของสินค้านี้', 'warn');
+      document.getElementById('newMasterProduct').focus();
+    }
+    return;
+  }
   const gtin = normalizeNewGtinField();
   const payload = {
     action:'add_product',
