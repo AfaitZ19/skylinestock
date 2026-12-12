@@ -362,7 +362,7 @@
         <div class="full"><label>ชื่อสินค้า*</label><input id="newProductName" type="text" placeholder="ชื่อสินค้า"></div>
         <div><label>Brand</label><select id="newBrand"></select></div>
         <div><label>ประเภท</label><select id="newType" onchange="fillNewMasterProductSelect()"><option value="device">device</option><option value="mask">mask</option><option value="accessory">accessory</option></select></div>
-        <div class="full"><label>MasterProduct</label><select id="newMasterProduct"></select></div>
+        <div class="full"><label>MasterProduct</label><select id="newMasterProduct" onchange="onNewMasterProductChange()"></select></div>
         <div><label>Model</label><input id="newModel" type="text"></div>
         <div><label>Size</label><input id="newSize" type="text"></div>
         <div><label>REF</label><input id="newRef" type="text"></div>

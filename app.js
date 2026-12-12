@@ -1120,6 +1120,13 @@ function fillNewMasterProductSelect() {
   if (sel) sel.innerHTML = masterProductOptions(document.getElementById('newType')?.value, sel.value, false);
 }
 
+// The picked MasterProduct's brand fills the brand (when listed), so a Beyond master is not saved as APEX. Still editable.
+function onNewMasterProductChange() {
+  const id = document.getElementById('newMasterProduct').value;
+  const master = (LOOKUPS?.masterProducts || []).find(m => String(m.id) === id);
+  if (master && (LOOKUPS?.brands || []).includes(master.brand)) document.getElementById('newBrand').value = master.brand;
+}
+
 function pickLabelPhoto() {
   document.getElementById('labelPhotoInput').click();
 }
