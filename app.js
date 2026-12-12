@@ -764,6 +764,7 @@ function adaptTx(t) {
     'Recorded By': t.operatorName || '', 'Operator': t.operatorName || '', 'Purpose': t.purposeLabel || '',
     'Qty': t.qty, 'Before Qty': t.beforeQty ?? '', 'After Qty': t.afterQty ?? '', 'Note': t.note || '',
     'Reference': t.ref || '', 'Model': t.model || '', 'Size': t.size || '',
+    _stockType: t.stockType, 'Mask Type': t.maskType || '', 'Mask Size': t.maskSize || '',
     'Buyer Name': t.buyerName || '', 'Hospital': t.hospital || '', 'PO No': t.poNo || '',
     'Sale Date': fmtIsoDate(t.saleDate), 'Sale Price': t.salePrice ?? '', 'Wholesale Price': t.wholesalePrice ?? ''
   };
@@ -789,6 +790,7 @@ async function ensureLookups() {
   LOOKUPS = res.data;
   const list = document.getElementById('recipientChoices');
   if (list) list.innerHTML = (LOOKUPS.recipients || []).map(r => `<option value="${escapeHtml(r.display)}"></option>`).join('');
+  fillWarrantyMaskSelects();
   return LOOKUPS;
 }
 
@@ -876,6 +878,7 @@ async function legacyCall(params) {
     }
 
     case 'history': { // E11 (search/filter stays client-side like before)
+      await ensureLookups(); // device rows render the warranty mask lists
       const n = Number(p.n || HIST_PAGE);
       const offset = Number(p.offset || 0);
       const pageSize = Math.min(200, n);
@@ -958,7 +961,9 @@ async function legacyCall(params) {
         salePrice: toMoney(p.salePrice),
         wholesalePrice: toMoney(p.wholesalePrice),
         model: p.model || null,
-        size: p.size || null
+        size: p.size || null,
+        maskType: p.maskType || null,
+        maskSize: p.maskSize || null
       });
       if (!res.success) {
         if (res.statusCode === 409) await refreshRowVersions(ref.productId); // stale rowVersion: let a retry go through
@@ -989,7 +994,8 @@ async function legacyCall(params) {
       const res = await rest('PUT', `/stock/transactions/${encodeURIComponent(ref.id)}/sales-detail`, {
         buyerName: p.buyerName || null, hospital: p.hospital || null, poNo: p.poNo || null,
         saleDate: toIsoDate(p.saleDate), salePrice: toMoney(p.salePrice), wholesalePrice: toMoney(p.wholesalePrice),
-        model: p.model || null, size: p.size || null
+        model: p.model || null, size: p.size || null,
+        maskType: p.maskType || null, maskSize: p.maskSize || null
       });
       return res.success ? { ok: true } : fail(res);
     }
@@ -2416,7 +2422,9 @@ function getSalesDetailInputs() {
     salePrice: document.getElementById('salePriceI')?.value.trim() || '',
     wholesalePrice: document.getElementById('wholesalePriceI')?.value.trim() || '',
     model: document.getElementById('maskModelI')?.value || '',
-    size: document.getElementById('maskSizeI')?.value || ''
+    size: document.getElementById('maskSizeI')?.value || '',
+    maskType: document.getElementById('maskTypeI')?.value || '',
+    maskSize: document.getElementById('maskTypeSizeI')?.value || ''
   };
 }
 
@@ -2686,6 +2694,9 @@ function updateModeUI() {
   if (outFields) outFields.style.display = isIn ? 'none' : 'block';
   const salesFields = document.getElementById('salesDetailFields');
   if (salesFields) salesFields.style.display = isIn ? 'none' : 'block';
+  const isDeviceType = curType === 'device';
+  ['maskModelI', 'maskSizeI'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = isDeviceType ? 'none' : ''; });
+  ['maskTypeI', 'maskTypeSizeI'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = isDeviceType ? '' : 'none'; });
   updateActionButtons();
 }
 
@@ -2764,7 +2775,7 @@ function resetScan(opts = {}) {
   document.getElementById('noteI').value = '';
   const p = document.getElementById('purposeI'); if (p) p.value = '';
   const po = document.getElementById('purposeOtherI'); if (po) { po.value = ''; po.style.display = 'none'; }
-  ['buyerNameI','hospitalI','poNoI','saleDateI','salePriceI','wholesalePriceI','maskModelI','maskSizeI'].forEach(id => {
+  ['buyerNameI','hospitalI','poNoI','saleDateI','salePriceI','wholesalePriceI','maskModelI','maskSizeI','maskTypeI','maskTypeSizeI'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -2920,7 +2931,8 @@ async function doAct(action) {
     : 1;
   const purpose = document.getElementById('purposeI')?.value || '';
   const purposeOther = document.getElementById('purposeOtherI')?.value.trim() || '';
-  const { model: salesModelInput, size: salesSizeInput, ...salesDetails } = getSalesDetailInputs();
+  const { model: salesModelInput, size: salesSizeInput, maskType: maskTypeInput, maskSize: maskSizeInput, ...salesDetails } = getSalesDetailInputs();
+  const isDeviceOut = action === 'out' && type === 'device'; // a device keeps its own model/size; its mask goes in maskType/maskSize
   const tracking = requiredTrackingValue(type);
   const sn = stockItem ? (stockItem['Serial Number (SN)'] || LAST.sn || '') : (tracking.key === 'sn' ? tracking.value : (LAST.sn || ''));
   const lot = stockItem ? (stockItem['LOT Number'] || LAST.lot || '') : (tracking.key === 'lot' ? tracking.value : (LAST.lot || ''));
@@ -2934,8 +2946,8 @@ async function doAct(action) {
   let model = stockItem ? (stockItem['Model'] || '') : (LAST.p?.model || '');
   let size = stockItem ? (stockItem['Size'] || '') : (LAST.p?.size || '');
   let ref = stockItem ? (stockItem['REF'] || '') : (LAST.p?.ref || '');
-  const payloadModel = action === 'out' && salesModelInput ? salesModelInput : model;
-  const payloadSize = action === 'out' && salesSizeInput ? salesSizeInput : size;
+  const payloadModel = action === 'out' && !isDeviceOut && salesModelInput ? salesModelInput : model;
+  const payloadSize = action === 'out' && !isDeviceOut && salesSizeInput ? salesSizeInput : size;
   const gtin = stockItem ? (stockItem['GTIN / Barcode'] || '') : LAST.gtin;
   const maxStockQty = stockItem && type !== 'device' ? Number(stockItem['Qty'] || 0) : 1;
 
@@ -2999,6 +3011,7 @@ async function doAct(action) {
       brand,
       model: payloadModel,
       size: payloadSize,
+      ...(isDeviceOut ? { maskType: maskTypeInput, maskSize: maskSizeInput } : {}),
       ref,
       sn,
       lot,
@@ -3072,7 +3085,7 @@ async function doAct(action) {
         purposeOtherEl.value = '';
         purposeOtherEl.style.display = 'none';
       }
-      ['buyerNameI','hospitalI','poNoI','saleDateI','salePriceI','wholesalePriceI','maskModelI','maskSizeI'].forEach(id => {
+      ['buyerNameI','hospitalI','poNoI','saleDateI','salePriceI','wholesalePriceI','maskModelI','maskSizeI','maskTypeI','maskTypeSizeI'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
@@ -3969,11 +3982,40 @@ function salesDetailForm(it) {
       <input type="date" class="finp" data-sales-field="saleDate" value="${escapeHtml(formatDateInputValue(it['Sale Date'] || ''))}">
       <input type="number" class="finp" data-sales-field="salePrice" value="${escapeHtml(it['Sale Price'] || '')}" placeholder="ราคาขาย" min="0" step="0.01">
       <input type="number" class="finp" data-sales-field="wholesalePrice" value="${escapeHtml(it['Wholesale Price'] || '')}" placeholder="ราคาส่ง" min="0" step="0.01">
-      ${maskModelSelectHtml(inferred.model, 'data-sales-field="model" onchange="updateHistoryMaskSizeChoices(this)"')}
-      ${maskSizeSelectHtml(inferred.size, 'data-sales-field="size"', inferred.model)}
+      ${it._stockType === 'device'
+        ? warrantyMaskSelectsHtml(it['Mask Type'], it['Mask Size'])
+        : `${maskModelSelectHtml(inferred.model, 'data-sales-field="model" onchange="updateHistoryMaskSizeChoices(this)"')}
+      ${maskSizeSelectHtml(inferred.size, 'data-sales-field="size"', inferred.model)}`}
       <button onclick="saveSalesDetails(${escapeHtml(row)})">บันทึกข้อมูลขาย</button>
     </div>
   `;
+}
+
+// Device rows pick the mask from the warranty page's lists (LOOKUPS.maskTypes / maskSizes), not ProductDB
+function maskTypeName(code) {
+  const hit = (LOOKUPS?.maskTypes || []).find(m => m.value === code);
+  return hit ? hit.label : (code || '');
+}
+
+function warrantyOptionsHtml(list, value, placeholder) {
+  const known = list.some(o => o.value === value);
+  const opts = [{ value: '', label: placeholder }, ...(value && !known ? [{ value, label: value }] : []), ...list];
+  return opts.map(o => `<option value="${escapeHtml(o.value)}"${String(value || '') === o.value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
+}
+
+function warrantyMaskTypes() { return (LOOKUPS?.maskTypes || []).map(m => ({ value: m.value, label: m.label })); }
+function warrantyMaskSizes() { return (LOOKUPS?.maskSizes || []).map(v => ({ value: v, label: v })); }
+
+function warrantyMaskSelectsHtml(maskType, maskSize) {
+  return `<select class="fsel" data-sales-field="maskType">${warrantyOptionsHtml(warrantyMaskTypes(), maskType || '', 'เลือกรุ่นหน้ากาก')}</select>
+      <select class="fsel" data-sales-field="maskSize">${warrantyOptionsHtml(warrantyMaskSizes(), maskSize || '', 'เลือกไซส์หน้ากาก')}</select>`;
+}
+
+function fillWarrantyMaskSelects() {
+  const t = document.getElementById('maskTypeI');
+  const s = document.getElementById('maskTypeSizeI');
+  if (t) t.innerHTML = warrantyOptionsHtml(warrantyMaskTypes(), t.value, 'เลือกรุ่นหน้ากาก');
+  if (s) s.innerHTML = warrantyOptionsHtml(warrantyMaskSizes(), s.value, 'เลือกไซส์หน้ากาก');
 }
 
 function maskModelSelectHtml(value = '', attrs = '') {
@@ -4032,8 +4074,13 @@ async function saveSalesDetails(historyRow) {
       item['Sale Date'] = payload.saleDate || '';
       item['Sale Price'] = payload.salePrice || '';
       item['Wholesale Price'] = payload.wholesalePrice || '';
-      item['Model'] = payload.model || '';
-      item['Size'] = payload.size || '';
+      if (item._stockType === 'device') { // a device row's mask lives in its own fields; its model/size stay as issued
+        item['Mask Type'] = payload.maskType || '';
+        item['Mask Size'] = payload.maskSize || '';
+      } else {
+        item['Model'] = payload.model || '';
+        item['Size'] = payload.size || '';
+      }
     });
     form.querySelectorAll('[data-dirty]').forEach(el => delete el.dataset.dirty); // saved: let server data show again
     const alerts = await apiFetch(buildApiUrl(API_URL, { action:'sales_detail_alerts' }));
@@ -4117,6 +4164,7 @@ function renderHist(append, items) {
           ${!isIn ? `<div class="hm">ผู้ซื้อ: ${escapeHtml(it['Buyer Name'] || '-')} · โรงพยาบาล: ${escapeHtml(it['Hospital'] || '-')} · PO: ${escapeHtml(it['PO No'] || '-')}</div>` : ''}
           ${!isIn ? `<div class="hm">ราคาขาย: ${escapeHtml(it['Sale Price'] || '-')} · ราคาส่ง: ${escapeHtml(it['Wholesale Price'] || '-')}</div>` : ''}
           ${it['Serial / LOT'] ? `<div class="hm">${escapeHtml(it['Serial / LOT'])}</div>` : ''}
+          ${it._stockType === 'device' && (it['Mask Type'] || it['Mask Size']) ? `<div class="hm">หน้ากาก: ${escapeHtml([maskTypeName(it['Mask Type']), it['Mask Size']].filter(Boolean).join(' '))}</div>` : ''}
           ${salesDetailForm(it)}
         </div>
         <div class="ht">${escapeHtml(it['Date'] || '-')}<br>${escapeHtml(it['Time'] || '-')}</div>
