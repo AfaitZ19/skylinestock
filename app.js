@@ -715,7 +715,8 @@ function adaptProducts(list) {
       stock_name: p.stockDisplayName || '', po_name: p.poPrintName || '', aliases: p.searchAliases || '',
       brand: p.brand, type: p.stockType, model: p.model || '', size: p.size || '', ref: p.ref || '',
       product_code: p.productCode, category: p.categoryName || '', has_barcode: (p.barcodes || []).length > 0,
-      photoUrl: p.photoUrl || '', is_sizeless: !!p.isSizeless, shelf_life_months: p.shelfLifeMonths ?? null
+      photoUrl: p.photoUrl || '', is_sizeless: !!p.isSizeless, shelf_life_months: p.shelfLifeMonths ?? null,
+      master_product_id: p.masterProductId || ''
     };
     const values = type => (p.barcodes || []).filter(b => b.matchType === type).map(b => b.value);
     const gtin = values('GTIN'), snExact = values('SN_EXACT'), snPrefix = values('SN_PREFIX'), lotPattern = values('LOT_PATTERN');
@@ -791,6 +792,8 @@ async function ensureLookups() {
   const list = document.getElementById('recipientChoices');
   if (list) list.innerHTML = (LOOKUPS.recipients || []).map(r => `<option value="${escapeHtml(r.display)}"></option>`).join('');
   fillWarrantyMaskSelects();
+  fillBrandSelect();
+  fillNewMasterProductSelect();
   return LOOKUPS;
 }
 
@@ -1018,6 +1021,15 @@ async function legacyCall(params) {
       return res.success ? { ok: true } : fail(res);
     }
 
+    case 'set_master_product': { // null = unlink; stock.admin only
+      const product = (CACHE.products || []).find(x => x.product_code === p.productCode && x.id);
+      if (!product) return { ok: false, error: 'ไม่พบสินค้า' };
+      const res = await rest('PUT', `/stock/products/${encodeURIComponent(product.id)}/master-product`, {
+        masterProductId: p.masterProductId || null
+      });
+      return res.success ? { ok: true } : fail(res);
+    }
+
     case 'upload_product_photo':
       // E4 needs the product id, so keep the picture until add_product has saved the product
       return { ok: true, url: p.image };
@@ -1025,7 +1037,8 @@ async function legacyCall(params) {
     case 'add_product': { // E2, then E4 for a picture picked before saving
       const res = await rest('POST', '/stock/products', {
         productName: p.productName, stockType: p.type, brand: p.brand, model: p.model || null, size: p.size || null,
-        ref: p.ref || null, categoryName: p.category || null, searchAliases: p.aliases || null, gtin: p.gtin || null
+        ref: p.ref || null, categoryName: p.category || null, searchAliases: p.aliases || null, gtin: p.gtin || null,
+        masterProductId: p.masterProductId || null
       });
       if (!res.success) return fail(res);
       if (String(p.photoUrl || '').startsWith('data:')) {
@@ -1061,6 +1074,7 @@ function openAddProductModal() {
   const modal = document.getElementById('addProductModal');
   modal.classList.add('on');
   populateAddProductCategories();
+  ensureLookups().then(() => { fillBrandSelect(); fillNewMasterProductSelect(); }).catch(() => {});
   setTimeout(() => document.getElementById('newGtin')?.focus(), 80);
 }
 
@@ -1075,6 +1089,35 @@ function populateAddProductCategories() {
   const cats = [...new Set((CACHE.products || []).map(p => p.category).filter(Boolean))].sort();
   sel.innerHTML = '<option value="">เลือกหมวดหมู่</option>' + cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
   if (current && cats.includes(current)) sel.value = current;
+}
+
+// The shared brand list (GET /stock/lookups); brand is only picked on add, so a value outside the list is not offered
+function fillBrandSelect() {
+  const sel = document.getElementById('newBrand');
+  if (!sel) return;
+  const brands = LOOKUPS?.brands || [];
+  const current = sel.value || 'APEX';
+  sel.innerHTML = brands.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+  if (brands.includes(current)) sel.value = current;
+}
+
+// MasterProduct choices for a stock type: mask ↔ DeviceType "Mask", device ↔ any other DeviceType, accessory ↔ none or any.
+// keepSaved keeps a saved link that no longer fits selectable (editor); on add a pick that does not fit is dropped.
+function masterProductOptions(type, value, keepSaved) {
+  const all = LOOKUPS?.masterProducts || [];
+  const fits = m => type === 'accessory' || (type === 'mask') === (m.deviceType === 'Mask');
+  const opt = m => ({ value: String(m.id), label: `${m.code} · ${m.name}` });
+  const list = all.filter(fits).map(opt);
+  const id = String(value || '');
+  const saved = keepSaved && all.find(m => String(m.id) === id);
+  if (saved && !fits(saved)) list.unshift(opt(saved));
+  const selected = keepSaved || list.some(o => o.value === id) ? id : '';
+  return warrantyOptionsHtml(list, selected, type === 'accessory' ? 'ไม่ผูก' : 'เลือก MasterProduct');
+}
+
+function fillNewMasterProductSelect() {
+  const sel = document.getElementById('newMasterProduct');
+  if (sel) sel.innerHTML = masterProductOptions(document.getElementById('newType')?.value, sel.value, false);
 }
 
 function pickLabelPhoto() {
@@ -1159,13 +1202,17 @@ async function saveNewProduct() {
   if (_savingProduct) return; // a double tap would create the product twice
   const productName = document.getElementById('newProductName').value.trim();
   if (!productName) { toast('กรุณากรอกชื่อสินค้า', 'warn'); document.getElementById('newProductName').focus(); return; }
+  const type = document.getElementById('newType').value;
+  const masterProductId = document.getElementById('newMasterProduct').value;
+  if (type !== 'accessory' && !masterProductId) { toast('เลือก MasterProduct ของสินค้านี้', 'warn'); document.getElementById('newMasterProduct').focus(); return; }
   const gtin = normalizeNewGtinField();
   const payload = {
     action:'add_product',
     gtin,
     productName,
     brand: document.getElementById('newBrand').value,
-    type: document.getElementById('newType').value,
+    type,
+    masterProductId,
     model: document.getElementById('newModel').value.trim(),
     size: document.getElementById('newSize').value.trim(),
     ref: document.getElementById('newRef').value.trim(),
@@ -1212,6 +1259,8 @@ function clearAddProductForm() {
   });
   document.getElementById('newBrand').value = 'APEX';
   document.getElementById('newType').value = 'device';
+  document.getElementById('newMasterProduct').value = '';
+  fillNewMasterProductSelect();
   document.getElementById('newCategory').value = '';
   document.getElementById('productPhotoPreview').classList.remove('on');
   document.getElementById('productPhotoThumb').removeAttribute('src');
@@ -4240,10 +4289,12 @@ async function loadMoreHist() {
 
 function productNameRows() {
   const q = (document.getElementById('nameSearch')?.value || '').toLowerCase().trim();
+  const unlinkedOnly = !!document.getElementById('nameUnlinkedOnly')?.checked; // device/mask without a MasterProduct
   const seen = new Set(); // CACHE.products has one row per barcode: list each product once
   return (CACHE.products || [])
     .filter(p => p.product_code && !seen.has(p.product_code) && seen.add(p.product_code))
-    .filter(p => !q || productSearchText(p).includes(q));
+    .filter(p => !q || productSearchText(p).includes(q))
+    .filter(p => !unlinkedOnly || (p.type !== 'accessory' && !p.master_product_id));
 }
 
 function renderProductNameManager() {
@@ -4274,7 +4325,41 @@ function selectProductName(code) {
   document.getElementById('poNameI').value = p.po_name || p.product_name || p.name || '';
   document.getElementById('aliasNameI').value = p.aliases || '';
   document.getElementById('shelfLifeI').value = p.shelf_life_months ?? '';
+  fillNameMasterProductSelect();
+  if (!LOOKUPS) ensureLookups().then(fillNameMasterProductSelect).catch(() => {});
   renderProductNameManager();
+}
+
+// admin-only editor field (body.admin); the API also requires stock.admin
+function fillNameMasterProductSelect() {
+  const p = (CACHE.products || []).find(x => String(x.product_code || '') === SELECTED_NAME_PRODUCT_CODE);
+  const sel = document.getElementById('nameMasterProductI');
+  if (p && sel) sel.innerHTML = masterProductOptions(p.type, p.master_product_id, true);
+}
+
+async function saveMasterProductLink() {
+  if (!SELECTED_NAME_PRODUCT_CODE) {
+    toast('กรุณาเลือกสินค้าก่อน', 'warn');
+    return;
+  }
+  const p = (CACHE.products || []).find(x => String(x.product_code || '') === SELECTED_NAME_PRODUCT_CODE);
+  const masterProductId = document.getElementById('nameMasterProductI')?.value || '';
+  if (p && p.type !== 'accessory' && !masterProductId) {
+    toast('เลือก MasterProduct ของสินค้านี้', 'warn');
+    return;
+  }
+  try {
+    const res = await apiPost({ action: 'set_master_product', productCode: SELECTED_NAME_PRODUCT_CODE, masterProductId });
+    if (!res.ok) throw new Error(res.error || 'API error');
+    // every per-barcode row of the product
+    (CACHE.products || []).filter(x => String(x.product_code || '') === SELECTED_NAME_PRODUCT_CODE)
+      .forEach(x => { x.master_product_id = masterProductId; });
+    fillNameMasterProductSelect();
+    renderProductNameManager();
+    toast('บันทึก MasterProduct แล้ว', 'ok');
+  } catch(e) {
+    toast('บันทึก MasterProduct ไม่สำเร็จ: ' + e.message, 'err');
+  }
 }
 
 async function saveProductNames() {
