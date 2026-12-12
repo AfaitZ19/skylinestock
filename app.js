@@ -3997,6 +3997,12 @@ function maskTypeName(code) {
   return hit ? hit.label : (code || '');
 }
 
+// "Name (Size)", as on the warranty PDF
+function maskLabel(code, size) {
+  const name = maskTypeName(code);
+  return name && size ? `${name} (${size})` : (name || size || '');
+}
+
 function warrantyOptionsHtml(list, value, placeholder) {
   const known = list.some(o => o.value === value);
   const opts = [{ value: '', label: placeholder }, ...(value && !known ? [{ value, label: value }] : []), ...list];
@@ -4164,7 +4170,7 @@ function renderHist(append, items) {
           ${!isIn ? `<div class="hm">ผู้ซื้อ: ${escapeHtml(it['Buyer Name'] || '-')} · โรงพยาบาล: ${escapeHtml(it['Hospital'] || '-')} · PO: ${escapeHtml(it['PO No'] || '-')}</div>` : ''}
           ${!isIn ? `<div class="hm">ราคาขาย: ${escapeHtml(it['Sale Price'] || '-')} · ราคาส่ง: ${escapeHtml(it['Wholesale Price'] || '-')}</div>` : ''}
           ${it['Serial / LOT'] ? `<div class="hm">${escapeHtml(it['Serial / LOT'])}</div>` : ''}
-          ${it._stockType === 'device' && (it['Mask Type'] || it['Mask Size']) ? `<div class="hm">หน้ากาก: ${escapeHtml([maskTypeName(it['Mask Type']), it['Mask Size']].filter(Boolean).join(' '))}</div>` : ''}
+          ${it._stockType === 'device' && (it['Mask Type'] || it['Mask Size']) ? `<div class="hm">หน้ากาก: ${escapeHtml(maskLabel(it['Mask Type'], it['Mask Size']))}</div>` : ''}
           ${salesDetailForm(it)}
         </div>
         <div class="ht">${escapeHtml(it['Date'] || '-')}<br>${escapeHtml(it['Time'] || '-')}</div>
