@@ -382,3 +382,8 @@ body.sales-scope .btn-co, body.sales-scope #nameManagerCard{display:none !import
   #purposeSummary .bdash-row{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px;border:1px solid var(--bd);border-radius:var(--ra-s);font-size:13px;color:var(--mu)}
   #purposeSummary .bdash-qty{font-size:22px;padding:0;border:none;background:none;min-width:0;text-align:left;color:var(--tx)}
 }
+
+/* Stock-out: recipient must be a system user — visible invalid state */
+.finp.invalid{border-color:#e53;background:#fff5f5}
+.loc-hint{display:none;color:#e53;font-size:12px;margin-top:4px}
+.loc-hint.show{display:block}

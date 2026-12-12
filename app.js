@@ -2501,6 +2501,14 @@ function updateActionButtons() {
     : recipientUnlinked ? 'เลือกผู้รับจากรายการ (ฝ่ายขาย/ทีมสต็อก/แอดมินในระบบ)'
     : invalidOut ? 'กรุณาระบุผู้รับและวัตถุประสงค์'
     : '';
+  // Show the recipient mismatch right away, not only on submit
+  const locEl = document.getElementById('locI');
+  const hintEl = document.getElementById('locHint');
+  if (locEl) locEl.classList.toggle('invalid', recipientUnlinked);
+  if (hintEl) {
+    hintEl.textContent = recipientUnlinked ? 'ชื่อนี้ไม่ใช่ผู้ใช้ในระบบ — เลือกจากรายการ (ฝ่ายขาย/ทีมสต็อก/แอดมิน)' : '';
+    hintEl.classList.toggle('show', recipientUnlinked);
+  }
 }
 
 document.addEventListener('input', e => {
